@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/router-for-me/CLIProxyAPI/v7/sdk/pluginapi"
+	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 )
 
 func routeModel(raw []byte) ([]byte, error) {
@@ -24,6 +24,41 @@ func routeModel(raw []byte) ([]byte, error) {
 		Target:     pluginIdentifier,
 		Reason:     pluginIdentifier + ":matched",
 	})
+}
+
+const selectedModelHeader = "X-Coding-Auto-Model"
+
+func registeredAliases(cfg pluginConfig) pluginapi.ModelRegistrationResponse {
+	result := pluginapi.ModelRegistrationResponse{Provider: pluginIdentifier}
+	if !cfg.Enabled {
+		return result
+	}
+	seen := make(map[string]bool)
+	for _, rule := range cfg.Rules {
+		for _, name := range rule.Models {
+			if seen[name] || strings.Contains(name, "*") || resolveModelToken(rule.PrimaryModel, name) == name {
+				continue
+			}
+			seen[name] = true
+			result.Models = append(result.Models, pluginapi.ModelInfo{ID: name, Object: "model", OwnedBy: pluginIdentifier})
+		}
+	}
+	return result
+}
+
+func executionPlan(rule fallbackRule, model string, skipped bool, body []byte) attemptPlan {
+	var fields struct {
+		Previous     json.RawMessage `json:"previous_response_id"`
+		Conversation json.RawMessage `json:"conversation"`
+	}
+	present := func(value json.RawMessage) bool {
+		return len(value) != 0 && string(value) != "null" && string(value) != `""`
+	}
+	if len(body) > 0 && (json.Unmarshal(body, &fields) != nil || present(fields.Previous) || present(fields.Conversation)) {
+		rule.FallbackModels = nil
+		skipped = false
+	}
+	return buildAttemptPlan(rule, model, skipped)
 }
 
 var executeHostModelAttempt = executeHostModel
@@ -51,14 +86,14 @@ func runExecutionFallback(exec pluginapi.ExecutorRequest, hostCallbackID string)
 	primary := resolveModelToken(rule.PrimaryModel, reqModel)
 	cooldownKey := fallbackCooldownKey(executionSourceFormat(exec), rule, primary)
 	_, primarySkipped := primaryCooldowns.active(cooldownKey)
-	plan := buildAttemptPlan(rule, reqModel, primarySkipped)
+	bodyInfo := requestBodyInfo(exec)
+	plan := executionPlan(rule, reqModel, primarySkipped, bodyInfo.Body)
 	attempts := plan.Attempts
 	if len(attempts) == 0 {
 		return nil, nil, nil, statusError{status: http.StatusBadGateway, message: "fallback rule produced no model attempts"}
 	}
 
 	var lastErr error
-	bodyInfo := requestBodyInfo(exec)
 	for index, model := range attempts {
 		body := requestBodyForModel(bodyInfo.Body, model)
 		body, transformMetadata, unwrapAuditedExit, errTransform := applyExecutionTransform(cfg, exec, rule, model, bodyInfo.EntryProtocol, body)
@@ -78,7 +113,12 @@ func runExecutionFallback(exec pluginapi.ExecutorRequest, hostCallbackID string)
 					payload = unwrapped
 				}
 			}
-			return payload, cloneHeader(resp.Headers), metadata, nil
+			headers := cloneHeader(resp.Headers)
+			if headers == nil {
+				headers = make(http.Header)
+			}
+			headers.Set(selectedModelHeader, model)
+			return payload, headers, metadata, nil
 		}
 		if errExecute == nil {
 			errExecute = hostModelStatusError(model, status, resp.Body)

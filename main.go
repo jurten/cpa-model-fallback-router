@@ -62,13 +62,13 @@ import (
 	"sync/atomic"
 	"unsafe"
 
-	"github.com/router-for-me/CLIProxyAPI/v7/sdk/pluginabi"
-	"github.com/router-for-me/CLIProxyAPI/v7/sdk/pluginapi"
+	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi"
+	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 )
 
 const (
 	pluginIdentifier = "model-fallback-router"
-	pluginVersion    = "0.2.0"
+	pluginVersion    = "0.2.0-jurten.1"
 )
 
 var currentConfig atomic.Value
@@ -96,6 +96,7 @@ type registration struct {
 }
 
 type registrationCapability struct {
+	ModelRegistrar        bool                         `json:"model_registrar"`
 	ModelRouter           bool                         `json:"model_router"`
 	Executor              bool                         `json:"executor"`
 	ExecutorModelScope    pluginapi.ExecutorModelScope `json:"executor_model_scope"`
@@ -173,6 +174,8 @@ func handleMethod(method string, request []byte) ([]byte, error) {
 		return okEnvelope(pluginRegistration())
 	case pluginabi.MethodModelRoute:
 		return routeModel(request)
+	case pluginabi.MethodModelRegister:
+		return okEnvelope(registeredAliases(loadedConfig()))
 	case pluginabi.MethodExecutorIdentifier:
 		return okEnvelope(map[string]string{"identifier": pluginIdentifier})
 	case pluginabi.MethodExecutorExecute:
@@ -218,7 +221,7 @@ func pluginRegistration() registration {
 			Name:             pluginIdentifier,
 			Version:          pluginVersion,
 			Author:           "thebtf",
-			GitHubRepository: "https://github.com/thebtf/cpa-model-fallback-router",
+			GitHubRepository: "https://github.com/jurten/cpa-model-fallback-router",
 			ConfigFields: []pluginapi.ConfigField{
 				{Name: "enabled", Type: pluginapi.ConfigFieldTypeBoolean, Description: "When false, the router declines every request."},
 				{Name: "rules", Type: pluginapi.ConfigFieldTypeArray, Description: "First matching rule wins. Each rule tries its primary model, then every fallback model in order after fallback-eligible failures."},
@@ -241,6 +244,7 @@ func pluginRegistration() registration {
 			},
 		},
 		Capabilities: registrationCapability{
+			ModelRegistrar:        true,
 			ModelRouter:           true,
 			Executor:              true,
 			ExecutorModelScope:    pluginapi.ExecutorModelScopeStatic,

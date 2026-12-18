@@ -34,10 +34,17 @@ For the official Linux Docker image, the final mounted file commonly looks like 
 - CPA store compatible release zips plus `checksums.txt`.
 - Redoc-rendered configuration reference in `docs/index.html`.
 
+## Fork behavior (CLIProxyAPI v8.1.29)
+
+- Build this fork from source. The upstream release links and binaries do not include these changes.
+- Use `fallback_on_status: [429]` and `cooldown_seconds: 0` on each rule to try the primary on every fresh request and only retry quota failures. Broader policies retain upstream heuristics.
+- A top-level `previous_response_id` or `conversation` pins the request to the configured primary, even during cooldown. This does not restore state from a prior fallback model.
+- Literal aliases such as `coding-auto` mapped to a different primary appear in `/v1/models` after registration. Do not reuse existing provider IDs as aliases.
+- To expose `X-Coding-Auto-Model` on successful routed responses, enable `requests.passthrough-headers: true` on the host. This affects all providers; review upstream headers before deployment. Streams wait for the first payload or clean completion before returning the selected model. The v8 error envelope cannot carry arbitrary headers. Unmatched requests bypass this plugin.
+
 ## Compatibility
 
-- Built for the CPA native plugin ABI from `github.com/router-for-me/CLIProxyAPI/v7`.
-- Tested during extraction against the CPA v7.2.x plugin API.
+- Built against `github.com/router-for-me/CLIProxyAPI/v8` at v8.1.29.
 - Current CPA plugin host callbacks do not expose the selected auth record or auth kind to plugin executors. Because of that, this plugin can scope by requested model and inbound source format, but cannot yet scope a rule to `anthropic oauth` versus an Anthropic API key.
 
 ## Configuration

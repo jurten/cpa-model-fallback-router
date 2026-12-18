@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/router-for-me/CLIProxyAPI/v7/sdk/pluginapi"
+	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 )
 
 const defaultExecutionEnvelope = "Execution mode is active for an agent harness turn routed to a non-native model. This is not a review or planning-only turn. Before answering, execute the first applicable state-advancing action with the available tools: read state, write/update state, call the requested tool, verify evidence, create/update a handoff, route the next owner, or cancel/reschedule. Do not answer with prose such as 'I will do it', 'next step', 'currently doing', 'continuing', or 'still monitoring' unless you have already performed the action in this turn. If no tool or state-changing action applies, call ExitContinuationTool with checked sources, attempted actions, and the blocker reason."

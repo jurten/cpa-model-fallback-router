@@ -5,6 +5,21 @@ import (
 	"testing"
 )
 
+func TestQuotaOnlyPolicy(t *testing.T) {
+	policy := fallbackPolicy(defaultPluginConfig(), fallbackRule{FallbackOnStatus: []int{429}})
+	for _, status := range []int{0, 400, 403, 429, 503} {
+		for _, message := range []string{"context_length_exceeded", "connection reset by peer", "rate limit exceeded"} {
+			if shouldFallback(status, errors.New(message), policy) != (status == 429) {
+				t.Errorf("unexpected decision for %d: %s", status, message)
+			}
+		}
+	}
+	policy.NoFallbackOnStatus = []int{429}
+	if shouldFallback(429, nil, policy) {
+		t.Fatal("explicit prohibition must take precedence")
+	}
+}
+
 func TestShouldFallbackStatusPolicy(t *testing.T) {
 	settings := fallbackSettings{
 		Enabled:            true,

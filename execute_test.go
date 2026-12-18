@@ -8,8 +8,36 @@ import (
 	"testing"
 	"time"
 
-	"github.com/router-for-me/CLIProxyAPI/v7/sdk/pluginapi"
+	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 )
+
+func TestPinnedContinuationIgnoresCooldown(t *testing.T) {
+	rule := fallbackRule{PrimaryModel: "gpt-6-sol", FallbackModels: []string{"backup"}}
+	for _, body := range []string{`{"previous_response_id":"resp_1"}`, `{"conversation":"conv_1"}`, `{"conversation":{"id":"conv_1"}}`, `{`} {
+		plan := executionPlan(rule, "coding-auto", true, []byte(body))
+		if plan.PrimarySkipped || !reflect.DeepEqual(plan.Attempts, []string{"gpt-6-sol"}) {
+			t.Errorf("body %s: unexpected plan %+v", body, plan)
+		}
+	}
+	plan := executionPlan(rule, "coding-auto", false, []byte(`{"conversation":null,"previous_response_id":""}`))
+	if !reflect.DeepEqual(plan.Attempts, []string{"gpt-6-sol", "backup"}) {
+		t.Fatalf("fresh request lost fallback: %+v", plan)
+	}
+}
+
+func TestOnlyRegisterLiteralAliases(t *testing.T) {
+	cfg := pluginConfig{Enabled: true, Rules: []fallbackRule{
+		{Models: []string{"coding-auto", "coding-*", "coding-auto"}, PrimaryModel: "gpt-6-sol"},
+		{Models: []string{"gpt-6-sol"}, PrimaryModel: requestedModelToken},
+	}}
+	if models := registeredAliases(cfg).Models; len(models) != 1 || models[0].ID != "coding-auto" {
+		t.Fatalf("unexpected aliases: %+v", models)
+	}
+	cfg.Enabled = false
+	if len(registeredAliases(cfg).Models) != 0 {
+		t.Fatal("disabled router advertised aliases")
+	}
+}
 
 func TestRunExecutionFallbackMarksPrimaryCooldownOnAuthUnavailable(t *testing.T) {
 	cfg := configureFallbackTest(t, 60)
@@ -22,9 +50,12 @@ func TestRunExecutionFallbackMarksPrimaryCooldownOnAuthUnavailable(t *testing.T)
 		return pluginapi.HostModelExecutionResponse{StatusCode: http.StatusOK, Body: []byte(`{"ok":true}`)}, nil
 	}
 
-	body, _, metadata, err := runExecutionFallback(testExecutorRequest(), "callback-1")
+	body, headers, metadata, err := runExecutionFallback(testExecutorRequest(), "callback-1")
 	if err != nil {
 		t.Fatalf("runExecutionFallback() error = %v", err)
+	}
+	if headers.Get(selectedModelHeader) != "gpt-5.4" {
+		t.Fatalf("wrong selected model: %v", headers)
 	}
 	if string(body) != `{"ok":true}` {
 		t.Fatalf("body = %s, want ok payload", body)

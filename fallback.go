@@ -48,6 +48,9 @@ func shouldFallback(status int, err error, settings fallbackSettings) bool {
 	if !settings.Enabled {
 		return false
 	}
+	if len(settings.FallbackOnStatus) == 1 && settings.FallbackOnStatus[0] == http.StatusTooManyRequests {
+		return status == http.StatusTooManyRequests && !statusInList(status, settings.NoFallbackOnStatus)
+	}
 	if (status == 0 || status == http.StatusBadRequest) && isContextWindowError(err) {
 		return true
 	}
